@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      // Allow read/write for everyone until December 2025
+      allow read, write: if request.time < timestamp.date(2025, 12, 31);
+    }
+  }
+}

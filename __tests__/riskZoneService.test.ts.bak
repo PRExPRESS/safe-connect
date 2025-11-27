@@ -1,0 +1,431 @@
+/**
+ * Risk Zone Service Tests
+ * Tests for risk zone data management and filtering
+ */
+
+import {
+    addRiskZoneReport,
+    getActiveRiskZones,
+    getHighPriorityRiskZones,
+    getRecentRiskZones,
+    getRiskZonesBySeverity,
+    getRiskZonesByType,
+    getRiskZonesInBounds,
+    getRiskZoneStats,
+    searchRiskZones,
+} from '../services/riskZoneService';
+
+
+describe('Risk Zone Service', () => {
+  describe('getActiveRiskZones', () => {
+    test('returns only active risk zones', () => {
+      const activeZones = getActiveRiskZones();
+      
+      expect(Array.isArray(activeZones)).toBe(true);
+      expect(activeZones.length).toBeGreaterThan(0);
+      
+      // All returned zones should be active
+      activeZones.forEach(zone => {
+        expect(zone.isActive).toBe(true);
+      });
+    });
+
+    test('filters out inactive zones', () => {
+      const allZones = getActiveRiskZones();
+      
+      // Should not contain the test inactive zone
+      const inactiveZone = allZones.find(zone => zone.id === 'inactive_zone_test');
+      expect(inactiveZone).toBeUndefined();
+    });
+
+    test('returns zones with required properties', () => {
+      const activeZones = getActiveRiskZones();
+      
+      activeZones.forEach(zone => {
+        expect(zone).toHaveProperty('id');
+        expect(zone).toHaveProperty('coordinates');
+        expect(zone).toHaveProperty('radius');
+        expect(zone).toHaveProperty('severity');
+        expect(zone).toHaveProperty('type');
+        expect(zone).toHaveProperty('description');
+        expect(zone).toHaveProperty('reportCount');
+        expect(zone).toHaveProperty('lastUpdated');
+        expect(zone).toHaveProperty('isActive');
+        
+        expect(typeof zone.id).toBe('string');
+        expect(typeof zone.coordinates.latitude).toBe('number');
+        expect(typeof zone.coordinates.longitude).toBe('number');
+        expect(typeof zone.radius).toBe('number');
+        expect(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).toContain(zone.severity);
+        expect(typeof zone.description).toBe('string');
+        expect(typeof zone.reportCount).toBe('number');
+        expect(typeof zone.lastUpdated).toBe('string');
+        expect(zone.isActive).toBe(true);
+      });
+    });
+  });
+
+  describe('getRiskZonesInBounds', () => {
+    test('returns zones within specified geographical bounds', () => {
+      // Define bounds covering central Colombo
+      const northEast = { latitude: 6.95, longitude: 79.90 };
+      const southWest = { latitude: 6.85, longitude: 79.82 };
+      
+      const zonesInBounds = getRiskZonesInBounds(northEast, southWest);
+      
+      expect(Array.isArray(zonesInBounds)).toBe(true);
+      
+      // All returned zones should be within bounds
+      zonesInBounds.forEach(zone => {
+        expect(zone.coordinates.latitude).toBeLessThanOrEqual(northEast.latitude);
+        expect(zone.coordinates.latitude).toBeGreaterThanOrEqual(southWest.latitude);
+        expect(zone.coordinates.longitude).toBeLessThanOrEqual(northEast.longitude);
+        expect(zone.coordinates.longitude).toBeGreaterThanOrEqual(southWest.longitude);
+      });
+    });
+
+    test('returns empty array for bounds with no zones', () => {
+      // Define bounds far from Colombo
+      const northEast = { latitude: 8.0, longitude: 81.0 };
+      const southWest = { latitude: 7.5, longitude: 80.5 };
+      
+      const zonesInBounds = getRiskZonesInBounds(northEast, southWest);
+      
+      expect(zonesInBounds).toHaveLength(0);
+    });
+
+    test('handles edge cases with exact coordinate matches', () => {
+      // Get a known zone coordinate
+      const allZones = getActiveRiskZones();
+      if (allZones.length > 0) {
+        const testZone = allZones[0];
+        
+        // Create bounds that exactly match the zone coordinate
+        const bounds = {
+          northEast: testZone.coordinates,
+          southWest: testZone.coordinates,
+        };
+        
+        const zonesInBounds = getRiskZonesInBounds(bounds.northEast, bounds.southWest);
+        
+        expect(zonesInBounds.some(zone => zone.id === testZone.id)).toBe(true);
+      }
+    });
+  });
+
+  describe('getRiskZonesBySeverity', () => {
+    test('filters zones by single severity level', () => {
+      const highSeverityZones = getRiskZonesBySeverity(['HIGH']);
+      
+      highSeverityZones.forEach(zone => {
+        expect(zone.severity).toBe('HIGH');
+      });
+    });
+
+    test('filters zones by multiple severity levels', () => {
+      const criticalAndHighZones = getRiskZonesBySeverity(['CRITICAL', 'HIGH']);
+      
+      criticalAndHighZones.forEach(zone => {
+        expect(['CRITICAL', 'HIGH']).toContain(zone.severity);
+      });
+    });
+
+    test('returns empty array for non-existent severity levels', () => {
+      // Test with no matching severities
+      const allZones = getActiveRiskZones();
+      const hasLow = allZones.some(zone => zone.severity === 'LOW');
+      
+      if (!hasLow) {
+        const lowSeverityZones = getRiskZonesBySeverity(['LOW']);
+        expect(lowSeverityZones).toHaveLength(0);
+      }
+    });
+
+    test('validates severity enum values', () => {
+      const allSeverities = getRiskZonesBySeverity(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+      
+      allSeverities.forEach(zone => {
+        expect(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).toContain(zone.severity);
+      });
+    });
+  });
+
+  describe('getRiskZonesByType', () => {
+    test('filters zones by risk type', () => {
+      const poorLightingZones = getRiskZonesByType(['POOR_LIGHTING']);
+      
+      poorLightingZones.forEach(zone => {
+        expect(zone.type).toBe('POOR_LIGHTING');
+      });
+    });
+
+    test('filters zones by multiple risk types', () => {
+      const crimeAndHarassmentZones = getRiskZonesByType(['HIGH_CRIME', 'HARASSMENT_REPORTS']);
+      
+      crimeAndHarassmentZones.forEach(zone => {
+        expect(['HIGH_CRIME', 'HARASSMENT_REPORTS']).toContain(zone.type);
+      });
+    });
+
+    test('validates risk type enum values', () => {
+      const validTypes: ('POOR_LIGHTING' | 'HIGH_CRIME' | 'HARASSMENT_REPORTS' | 'CONSTRUCTION' | 'ISOLATED_AREA' | 'UNSAFE_INFRASTRUCTURE')[] = [
+        'POOR_LIGHTING',
+        'HIGH_CRIME', 
+        'HARASSMENT_REPORTS',
+        'CONSTRUCTION',
+        'ISOLATED_AREA',
+        'UNSAFE_INFRASTRUCTURE'
+      ];
+      
+      const allTypes = getRiskZonesByType(validTypes);
+      
+      allTypes.forEach(zone => {
+        expect(validTypes).toContain(zone.type);
+      });
+    });
+  });
+
+  describe('getRecentRiskZones', () => {
+    test('returns zones updated within specified days', () => {
+      const recentZones = getRecentRiskZones(30); // Last 30 days
+      
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - 30);
+      
+      recentZones.forEach(zone => {
+        const lastUpdated = new Date(zone.lastUpdated);
+        expect(lastUpdated.getTime()).toBeGreaterThanOrEqual(cutoffDate.getTime());
+      });
+    });
+
+    test('defaults to 7 days when no parameter provided', () => {
+      const recentZones = getRecentRiskZones();
+      
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - 7);
+      
+      recentZones.forEach(zone => {
+        const lastUpdated = new Date(zone.lastUpdated);
+        expect(lastUpdated.getTime()).toBeGreaterThanOrEqual(cutoffDate.getTime());
+      });
+    });
+
+    test('handles very recent timeframes', () => {
+      const todayZones = getRecentRiskZones(1); // Last 1 day
+      
+      // Should return array (might be empty if no zones updated today)
+      expect(Array.isArray(todayZones)).toBe(true);
+    });
+  });
+
+  describe('searchRiskZones', () => {
+    test('finds zones by description keywords', () => {
+      const constructionZones = searchRiskZones('construction');
+      
+      constructionZones.forEach(zone => {
+        const descriptionMatch = zone.description.toLowerCase().includes('construction');
+        const typeMatch = zone.type.toLowerCase().includes('construction');
+        expect(descriptionMatch || typeMatch).toBe(true);
+      });
+    });
+
+    test('finds zones by risk type keywords', () => {
+      const lightingZones = searchRiskZones('lighting');
+      
+      lightingZones.forEach(zone => {
+        const descriptionMatch = zone.description.toLowerCase().includes('lighting');
+        const typeMatch = zone.type.toLowerCase().includes('lighting');
+        expect(descriptionMatch || typeMatch).toBe(true);
+      });
+    });
+
+    test('performs case-insensitive search', () => {
+      const upperCaseResults = searchRiskZones('CRIME');
+      const lowerCaseResults = searchRiskZones('crime');
+      const mixedCaseResults = searchRiskZones('Crime');
+      
+      expect(upperCaseResults).toEqual(lowerCaseResults);
+      expect(lowerCaseResults).toEqual(mixedCaseResults);
+    });
+
+    test('returns empty array for non-matching terms', () => {
+      const noMatches = searchRiskZones('nonexistent_keyword_12345');
+      
+      expect(noMatches).toHaveLength(0);
+    });
+
+    test('handles partial word matches', () => {
+      const partialMatches = searchRiskZones('report');
+      
+      partialMatches.forEach(zone => {
+        const descriptionMatch = zone.description.toLowerCase().includes('report');
+        const typeMatch = zone.type.toLowerCase().includes('report');
+        expect(descriptionMatch || typeMatch).toBe(true);
+      });
+    });
+  });
+
+  describe('getHighPriorityRiskZones', () => {
+    test('returns zones with HIGH or CRITICAL severity and multiple reports', () => {
+      const highPriorityZones = getHighPriorityRiskZones();
+      
+      highPriorityZones.forEach(zone => {
+        expect(['HIGH', 'CRITICAL']).toContain(zone.severity);
+        expect(zone.reportCount).toBeGreaterThanOrEqual(5);
+        expect(zone.isActive).toBe(true);
+      });
+    });
+
+    test('excludes low severity zones even with many reports', () => {
+      const highPriorityZones = getHighPriorityRiskZones();
+      
+      // Should not contain LOW or MEDIUM severity zones
+      const lowMediumZones = highPriorityZones.filter(zone => 
+        zone.severity === 'LOW' || zone.severity === 'MEDIUM'
+      );
+      
+      expect(lowMediumZones).toHaveLength(0);
+    });
+
+    test('excludes high severity zones with few reports', () => {
+      const allZones = getActiveRiskZones();
+      const highPriorityZones = getHighPriorityRiskZones();
+      
+      // Find HIGH/CRITICAL zones with < 5 reports
+      const highSeverityLowReports = allZones.filter(zone => 
+        (zone.severity === 'HIGH' || zone.severity === 'CRITICAL') && 
+        zone.reportCount < 5
+      );
+      
+      highSeverityLowReports.forEach(zone => {
+        expect(highPriorityZones.some(hz => hz.id === zone.id)).toBe(false);
+      });
+    });
+  });
+
+  describe('getRiskZoneStats', () => {
+    test('returns comprehensive statistics', () => {
+      const stats = getRiskZoneStats();
+      
+      expect(stats).toHaveProperty('total');
+      expect(stats).toHaveProperty('bySeverity');
+      expect(stats).toHaveProperty('byType');
+      expect(stats).toHaveProperty('totalReports');
+      expect(stats).toHaveProperty('averageReports');
+      expect(stats).toHaveProperty('recentlyUpdated');
+      expect(stats).toHaveProperty('highPriority');
+      
+      expect(typeof stats.total).toBe('number');
+      expect(typeof stats.totalReports).toBe('number');
+      expect(typeof stats.averageReports).toBe('number');
+      expect(typeof stats.recentlyUpdated).toBe('number');
+      expect(typeof stats.highPriority).toBe('number');
+    });
+
+    test('severity breakdown adds up to total', () => {
+      const stats = getRiskZoneStats();
+      const severitySum = stats.bySeverity.LOW + stats.bySeverity.MEDIUM + 
+                         stats.bySeverity.HIGH + stats.bySeverity.CRITICAL;
+      
+      expect(severitySum).toBe(stats.total);
+    });
+
+    test('type breakdown includes all valid types', () => {
+      const stats = getRiskZoneStats();
+      const expectedTypes = [
+        'POOR_LIGHTING',
+        'HIGH_CRIME',
+        'HARASSMENT_REPORTS', 
+        'CONSTRUCTION',
+        'ISOLATED_AREA',
+        'UNSAFE_INFRASTRUCTURE'
+      ] as const;
+      
+      expectedTypes.forEach(type => {
+        expect(stats.byType).toHaveProperty(type);
+        expect(typeof stats.byType[type]).toBe('number');
+      });
+    });
+
+    test('calculates correct average reports', () => {
+      const allZones = getActiveRiskZones();
+      const stats = getRiskZoneStats();
+      
+      if (allZones.length > 0) {
+        const expectedAverage = allZones.reduce((sum, zone) => sum + zone.reportCount, 0) / allZones.length;
+        expect(stats.averageReports).toBe(expectedAverage);
+      } else {
+        expect(stats.averageReports).toBe(0);
+      }
+    });
+  });
+
+  describe('addRiskZoneReport', () => {
+    test('increments report count for existing zone', () => {
+      const allZones = getActiveRiskZones();
+      if (allZones.length > 0) {
+        const testZone = allZones[0];
+        const originalReportCount = testZone.reportCount;
+        
+        const updatedZone = addRiskZoneReport(testZone.id);
+        
+        expect(updatedZone).not.toBeNull();
+        expect(updatedZone!.reportCount).toBe(originalReportCount + 1);
+        expect(new Date(updatedZone!.lastUpdated).getTime()).toBeGreaterThan(
+          new Date(testZone.lastUpdated).getTime()
+        );
+      }
+    });
+
+    test('escalates severity based on report count', () => {
+      // This is a simulation test since we're working with mock data
+      const allZones = getActiveRiskZones();
+      const lowSeverityZone = allZones.find(zone => zone.severity === 'LOW');
+      
+      if (lowSeverityZone) {
+        // Simulate adding reports to reach escalation threshold
+        let currentZone = { ...lowSeverityZone };
+        
+        // Add enough reports to trigger severity escalation
+        for (let i = currentZone.reportCount; i < 15; i++) {
+          const result = addRiskZoneReport(currentZone.id);
+          if (result) {
+            currentZone = result;
+          }
+        }
+        
+        // Check if severity has been escalated
+        expect(currentZone.severity).not.toBe('LOW');
+      }
+    });
+
+    test('returns null for non-existent zone', () => {
+      const result = addRiskZoneReport('nonexistent_zone_id');
+      
+      expect(result).toBeNull();
+    });
+
+    test('returns null for inactive zone', () => {
+      // Assuming there's an inactive zone in the mock data
+      const result = addRiskZoneReport('inactive_zone_test');
+      
+      expect(result).toBeNull();
+    });
+
+    test('updates lastUpdated timestamp', () => {
+      const allZones = getActiveRiskZones();
+      if (allZones.length > 0) {
+        const testZone = allZones[0];
+        const originalTimestamp = new Date(testZone.lastUpdated).getTime();
+        
+        // Wait a small amount to ensure timestamp difference
+        setTimeout(() => {
+          const updatedZone = addRiskZoneReport(testZone.id);
+          
+          expect(updatedZone).not.toBeNull();
+          expect(new Date(updatedZone!.lastUpdated).getTime()).toBeGreaterThan(originalTimestamp);
+        }, 10);
+      }
+    });
+  });
+});
